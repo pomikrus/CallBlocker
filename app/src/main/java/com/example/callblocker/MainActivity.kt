@@ -49,20 +49,51 @@ class MainActivity : ComponentActivity() {
 private data class GlowParticle(val angle: Float, val speed: Float, val radius: Float, val phase: Float)
 private data class CallRecord(val number: String, val time: String, val blocked: Boolean)
 
+private data class Strings(
+    val on: String, val off: String, val callLog: String, val incomingLog: String,
+    val noCalls: String, val blocked: String, val allowed: String, val close: String,
+    val clear: String, val totalCalls: String, val addContact: String, val block: String,
+    val unblock: String, val done: String, val settings: String, val notifyLabel: String,
+    val langLabel: String, val about: String, val appDesc: String, val curVer: String,
+    val pressCheck: String, val checking: String, val upToDate: String, val checkBtn: String,
+    val installBtn: String, val newVerAvail: String, val downloading: String
+)
+
+private fun getStrings(lang: String) = if (lang == "en") Strings(
+    on = "ON", off = "OFF", callLog = "Call Log", incomingLog = "Incoming Calls",
+    noCalls = "No calls recorded yet.", blocked = "Blocked", allowed = "Allowed", close = "Close",
+    clear = "Clear", totalCalls = "Total calls from number", addContact = "Add to Contacts",
+    block = "Block", unblock = "Remove from Blacklist", done = "Done", settings = "Settings",
+    notifyLabel = "Blocked call notifications", langLabel = "Language", about = "About",
+    appDesc = "Spam Call Blocker", curVer = "Current version", pressCheck = "Tap «Check»",
+    checking = "Checking GitHub...", upToDate = "You have the latest version", checkBtn = "Check",
+    installBtn = "Install", newVerAvail = "New version available", downloading = "Downloading"
+) else Strings(
+    on = "ВКЛ", off = "ВЫКЛ", callLog = "Журнал звонков", incomingLog = "Журнал входящих",
+    noCalls = "Звонков пока не было.", blocked = "Заблокирован", allowed = "Разрешён", close = "Закрыть",
+    clear = "Очистить", totalCalls = "Всего звонков с номера", addContact = "Добавить в контакты",
+    block = "Блокировать", unblock = "Убрать из чёрного списка", done = "Готово", settings = "Настройки",
+    notifyLabel = "Уведомления о заблокированных", langLabel = "Язык / Language", about = "О программе",
+    appDesc = "Блокировщик спам-звонков", curVer = "Текущая версия", pressCheck = "Нажмите «Проверить»",
+    checking = "Проверка на GitHub...", upToDate = "У вас актуальная версия", checkBtn = "Проверить",
+    installBtn = "Установить", newVerAvail = "Доступна новая версия", downloading = "Загрузка"
+)
 @Composable
 fun BlockerScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("blocker_prefs", Context.MODE_PRIVATE) }
     var isEnabled by remember { mutableStateOf(prefs.getBoolean("is_enabled", false)) }
     var notifyBlocked by remember { mutableStateOf(prefs.getBoolean("notify_blocked", true)) }
-    var manualBlocked by remember { mutableStateOf(prefs.getStringSet("manual_blocked", emptySet())?.toSet() ?: emptySet()) }
+    var lang by remember { mutableStateOf(prefs.getString("app_lang", "ru") ?: "ru") }
+    val s = remember(lang) { getStrings(lang) }
 
+    var manualBlocked by remember { mutableStateOf(prefs.getStringSet("manual_blocked", emptySet())?.toSet() ?: emptySet()) }
     var showLogDialog by remember { mutableStateOf(false) }
     var selectedNumber by remember { mutableStateOf<String?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
-    var updateStatus by remember { mutableStateOf("Нажмите «Проверить»") }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
     var releaseInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     val scope = rememberCoroutineScope()
@@ -92,6 +123,7 @@ fun BlockerScreen() {
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (isPressed) 0.92f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "s")
+
     Box(
         modifier = Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF1A1D24), Color(0xFF090A0D)), radius = 1200f)),
         contentAlignment = Alignment.Center
@@ -99,7 +131,7 @@ fun BlockerScreen() {
         IconButton(onClick = { showSettingsDialog = true }, modifier = Modifier.align(Alignment.TopStart).padding(top = 36.dp, start = 16.dp)) {
             Text("⚙", color = Color.White.copy(0.75f), fontSize = 24.sp)
         }
-        IconButton(onClick = { showAboutDialog = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 36.dp, end = 16.dp)) {
+        IconButton(onClick = { updateStatus = null; releaseInfo = null; showAboutDialog = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 36.dp, end = 16.dp)) {
             Text("ⓘ", color = Color.White.copy(0.75f), fontSize = 24.sp)
         }
 
@@ -140,7 +172,7 @@ fun BlockerScreen() {
                 contentAlignment = Alignment.Center
             ) {
                 Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).width(120.dp).height(55.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color.White.copy(0.35f), Color.Transparent))))
-                Text(if (isEnabled) "ВКЛ" else "ВЫКЛ", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, style = TextStyle(shadow = Shadow(Color.Black.copy(0.6f), Offset(0f, 4f), 10f)))
+                Text(if (isEnabled) s.on else s.off, color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, style = TextStyle(shadow = Shadow(Color.Black.copy(0.6f), Offset(0f, 4f), 10f)))
             }
         }
 
@@ -149,9 +181,8 @@ fun BlockerScreen() {
             border = BorderStroke(1.dp, mainColor.copy(0.5f)),
             colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF181B22), contentColor = Color.White),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp).height(48.dp)
-        ) { Text("Журнал звонков", fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp)) }
+        ) { Text(s.callLog, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp)) }
     }
-
     val allRecords = remember(showLogDialog, selectedNumber) {
         val arr = try { JSONArray(prefs.getString("call_logs_json", "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
         List(arr.length()) { i -> arr.getJSONObject(i).let { CallRecord(it.getString("number"), it.getString("time"), it.getBoolean("blocked")) } }
@@ -160,9 +191,9 @@ fun BlockerScreen() {
     if (showLogDialog) {
         AlertDialog(
             onDismissRequest = { showLogDialog = false }, containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
-            title = { Text("Журнал входящих") },
+            title = { Text(s.incomingLog) },
             text = {
-                if (allRecords.isEmpty()) Text("Звонков пока не было.")
+                if (allRecords.isEmpty()) Text(s.noCalls)
                 else LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(allRecords) { rec ->
                         Row(
@@ -173,7 +204,7 @@ fun BlockerScreen() {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(rec.number, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                                Text("${rec.time} • ${if (rec.blocked) "Заблокирован" else "Разрешён"}", fontSize = 12.sp, color = Color.Gray)
+                                Text("${rec.time} • ${if (rec.blocked) s.blocked else s.allowed}", fontSize = 12.sp, color = Color.Gray)
                             }
                             Text("›", color = Color.Gray, fontSize = 20.sp)
                         }
@@ -181,8 +212,8 @@ fun BlockerScreen() {
                     }
                 }
             },
-            confirmButton = { TextButton({ showLogDialog = false }) { Text("Закрыть", color = mainColor) } },
-            dismissButton = { TextButton({ prefs.edit().remove("call_logs_json").apply(); showLogDialog = false }) { Text("Очистить", color = Color(0xFFFF5252)) } }
+            confirmButton = { TextButton({ showLogDialog = false }) { Text(s.close, color = mainColor) } },
+            dismissButton = { TextButton({ prefs.edit().remove("call_logs_json").apply(); showLogDialog = false }) { Text(s.clear, color = Color(0xFFFF5252)) } }
         )
     }
 
@@ -194,10 +225,10 @@ fun BlockerScreen() {
             title = { Text(num) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Всего звонков с номера: ${numHistory.size}", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("${s.totalCalls}: ${numHistory.size}", fontWeight = FontWeight.Bold, color = Color.White)
                     LazyColumn(Modifier.heightIn(max = 180.dp)) {
                         items(numHistory) { item ->
-                            Text("• ${item.time} (${if (item.blocked) "Заблокирован" else "Разрешён"})", fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp))
+                            Text("• ${item.time} (${if (item.blocked) s.blocked else s.allowed})", fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp))
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -210,7 +241,7 @@ fun BlockerScreen() {
                             context.startActivity(intent)
                         },
                         modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                    ) { Text("Добавить в контакты") }
+                    ) { Text(s.addContact) }
                     OutlinedButton(
                         onClick = {
                             val updated = if (isBlacklisted) manualBlocked - num else manualBlocked + num
@@ -218,27 +249,44 @@ fun BlockerScreen() {
                             prefs.edit().putStringSet("manual_blocked", updated).apply()
                         },
                         modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFFF5252))
-                    ) { Text(if (isBlacklisted) "Убрать из чёрного списка" else "Блокировать", color = Color(0xFFFF5252)) }
+                    ) { Text(if (isBlacklisted) s.unblock else s.block, color = Color(0xFFFF5252)) }
                 }
             },
-            confirmButton = { TextButton({ selectedNumber = null }) { Text("Готово", color = mainColor) } }
+            confirmButton = { TextButton({ selectedNumber = null }) { Text(s.done, color = mainColor) } }
         )
     }
 
     if (showSettingsDialog) {
         AlertDialog(
             onDismissRequest = { showSettingsDialog = false }, containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
-            title = { Text("Настройки") },
+            title = { Text(s.settings) },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Уведомления о заблокированных", modifier = Modifier.weight(1f), fontSize = 15.sp)
-                    Switch(checked = notifyBlocked, onCheckedChange = {
-                        notifyBlocked = it
-                        prefs.edit().putBoolean("notify_blocked", it).apply()
-                    })
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(s.notifyLabel, modifier = Modifier.weight(1f), fontSize = 15.sp)
+                        Switch(checked = notifyBlocked, onCheckedChange = {
+                            notifyBlocked = it
+                            prefs.edit().putBoolean("notify_blocked", it).apply()
+                        })
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(s.langLabel, fontSize = 15.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { lang = "ru"; prefs.edit().putString("app_lang", "ru").apply() },
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.5.dp, if (lang == "ru") mainColor else Color.Gray.copy(0.4f))
+                            ) { Text("Русский", color = if (lang == "ru") mainColor else Color.White) }
+                            OutlinedButton(
+                                onClick = { lang = "en"; prefs.edit().putString("app_lang", "en").apply() },
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.5.dp, if (lang == "en") mainColor else Color.Gray.copy(0.4f))
+                            ) { Text("English", color = if (lang == "en") mainColor else Color.White) }
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton({ showSettingsDialog = false }) { Text("Закрыть", color = mainColor) } }
+            confirmButton = { TextButton({ showSettingsDialog = false }) { Text(s.close, color = mainColor) } }
         )
     }
 
@@ -246,22 +294,16 @@ fun BlockerScreen() {
         val currentVer = remember { AppUpdater.getCurrentVersion(context) }
         AlertDialog(
             onDismissRequest = { if (downloadProgress == null) showAboutDialog = false },
-            containerColor = Color(0xFF1A1D24),
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFD0D5DD),
-            title = { Text("О программе") },
+            containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
+            title = { Text(s.about) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Блокировщик спам-звонков")
-                    Text("Текущая версия: $currentVer", fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(updateStatus, fontSize = 13.sp, color = mainColor)
+                    Text(s.appDesc)
+                    Text("${s.curVer}: $currentVer", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(updateStatus ?: s.pressCheck, fontSize = 13.sp, color = mainColor)
                     downloadProgress?.let { p ->
-                        LinearProgressIndicator(
-                            progress = { p },
-                            modifier = Modifier.fillMaxWidth().height(8.dp),
-                            color = mainColor
-                        )
-                        Text("Загрузка: ${(p * 100).toInt()}%", fontSize = 12.sp)
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(8.dp), color = mainColor)
+                        Text("${s.downloading}: ${(p * 100).toInt()}%", fontSize = 12.sp)
                     }
                 }
             },
@@ -273,29 +315,25 @@ fun BlockerScreen() {
                             AppUpdater.downloadAndInstall(context, releaseInfo!!.apkUrl) { downloadProgress = it }
                             downloadProgress = null
                         }
-                    }) { Text("Установить v${releaseInfo!!.version}", color = mainColor) }
+                    }) { Text("${s.installBtn} v${releaseInfo!!.version}", color = mainColor) }
                 } else if (downloadProgress == null) {
                     TextButton({
-                        updateStatus = "Проверка на GitHub..."
+                        updateStatus = s.checking
                         scope.launch {
                             AppUpdater.checkUpdate().fold(
                                 onSuccess = { info ->
                                     if (info != null && info.version != currentVer) {
                                         releaseInfo = info
-                                        updateStatus = "Доступна новая версия: v${info.version}"
-                                    } else updateStatus = "У вас актуальная версия"
+                                        updateStatus = "${s.newVerAvail}: v${info.version}"
+                                    } else updateStatus = s.upToDate
                                 },
-                                onFailure = { err -> updateStatus = err.message ?: "Ошибка проверки" }
+                                onFailure = { err -> updateStatus = err.message ?: "Error" }
                             )
                         }
-                    }) { Text("Проверить", color = mainColor) }
+                    }) { Text(s.checkBtn, color = mainColor) }
                 }
             },
-            dismissButton = {
-                if (downloadProgress == null) {
-                    TextButton({ showAboutDialog = false }) { Text("Закрыть", color = Color.Gray) }
-                }
-            }
+            dismissButton = { if (downloadProgress == null) TextButton({ showAboutDialog = false }) { Text(s.close, color = Color.Gray) } }
         )
     }
 }

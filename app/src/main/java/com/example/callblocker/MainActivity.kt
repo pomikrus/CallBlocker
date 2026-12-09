@@ -243,6 +243,7 @@ fun BlockerScreen() {
     selectedNumber?.let { num ->
         val numHistory = allRecords.filter { it.number == num }
         val resolvedTitle = numHistory.firstOrNull { it.name.isNotBlank() }?.name
+        val isSavedInContacts = remember(num) { lookupContactName(context, num) != null }
         val isBlacklisted = manualBlocked.contains(num)
         AlertDialog(
             onDismissRequest = { selectedNumber = null }, containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
@@ -263,16 +264,18 @@ fun BlockerScreen() {
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_INSERT).apply {
-                                type = ContactsContract.Contacts.CONTENT_TYPE
-                                putExtra(ContactsContract.Intents.Insert.PHONE, num)
-                            }
-                            context.startActivity(intent)
-                        },
-                        modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                    ) { Text(s.addContact) }
+                    if (!isSavedInContacts) {
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_INSERT).apply {
+                                    type = ContactsContract.Contacts.CONTENT_TYPE
+                                    putExtra(ContactsContract.Intents.Insert.PHONE, num)
+                                }
+                                context.startActivity(intent)
+                            },
+                            modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                        ) { Text(s.addContact) }
+                    }
                     OutlinedButton(
                         onClick = {
                             val updated = if (isBlacklisted) manualBlocked - num else manualBlocked + num
@@ -286,6 +289,7 @@ fun BlockerScreen() {
             confirmButton = { TextButton({ selectedNumber = null }) { Text(s.done, color = mainColor) } }
         )
     }
+
 
     if (showSettingsDialog) {
         AlertDialog(

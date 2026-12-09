@@ -1,9 +1,8 @@
 # CallBlocker 🛡️📞
 
-![Release](https://shields.io)
-![Downloads](https://shields.io)
-![Android](https://shields.io)
-![License](https://shields.io)
+![Release](https://img.shields.io/github/v/release/pomikrus/CallBlocker?color=00E676&label=Release)
+![Downloads](https://img.shields.io/github/downloads/pomikrus/CallBlocker/total?color=2979FF&label=Downloads)
+![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?logo=android)
 
 **Блокировщик входящих вызовов для Android 10+ (API 29+)** с режимом «только контакты», определением имён звонящих, подробным журналом, чёрным списком и встроенным автообновлением через GitHub Releases.
 
@@ -41,8 +40,8 @@
 
 ## 📥 Установка / Installation
 
-1. Перейдите в раздел **[Releases](https://github.com)** и скачайте последний файл `app-debug.apk`.  
-   *Go to **[Releases](https://github.com)** and download the latest `app-debug.apk`.*
+1. Перейдите в раздел **[Releases](https://github.com/pomikrus/CallBlocker/releases)** и скачайте последний файл `app-debug.apk`.  
+   *Go to **[Releases](https://github.com/pomikrus/CallBlocker/releases)** and download the latest `app-debug.apk`.*
 2. Установите APK на смартфон (Android 10.0 или выше) и разрешите доступ к контактам и уведомлениям.  
    *Install the APK on your Android 10+ device and grant Contacts & Notifications permissions.*
 3. Назначьте **CallBlocker** приложением для **АОН и спама** по умолчанию.  

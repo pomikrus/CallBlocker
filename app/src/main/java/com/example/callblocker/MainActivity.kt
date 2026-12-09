@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -47,7 +48,17 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class GlowParticle(val angle: Float, val speed: Float, val radius: Float, val phase: Float)
-private data class CallRecord(val number: String, val time: String, val blocked: Boolean)
+private data class CallRecord(val number: String, val name: String, val time: String, val blocked: Boolean)
+
+private fun lookupContactName(context: Context, number: String): String? {
+    if (number.isBlank() || number == "Скрытый номер" || number == "Hidden number") return null
+    return try {
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (e: Exception) { null }
+}
 
 private data class Strings(
     val on: String, val off: String, val callLog: String, val incomingLog: String,
@@ -185,7 +196,14 @@ fun BlockerScreen() {
     }
     val allRecords = remember(showLogDialog, selectedNumber) {
         val arr = try { JSONArray(prefs.getString("call_logs_json", "[]") ?: "[]") } catch (e: Exception) { JSONArray() }
-        List(arr.length()) { i -> arr.getJSONObject(i).let { CallRecord(it.getString("number"), it.getString("time"), it.getBoolean("blocked")) } }
+        List(arr.length()) { i ->
+            val obj = arr.getJSONObject(i)
+            val num = obj.getString("number")
+            val savedName = obj.optString("name", "")
+            val liveContactName = lookupContactName(context, num)
+            val finalName = liveContactName ?: savedName
+            CallRecord(num, finalName, obj.getString("time"), obj.getBoolean("blocked"))
+        }
     }
 
     if (showLogDialog) {
@@ -203,7 +221,12 @@ fun BlockerScreen() {
                             Box(Modifier.size(12.dp).clip(CircleShape).background(if (rec.blocked) Color(0xFFFF1744) else Color(0xFF00E676)))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(rec.number, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+                                if (rec.name.isNotBlank()) {
+                                    Text(rec.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+                                    Text(rec.number, color = Color(0xFFB0B8C4), fontSize = 13.sp)
+                                } else {
+                                    Text(rec.number, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+                                }
                                 Text("${rec.time} • ${if (rec.blocked) s.blocked else s.allowed}", fontSize = 12.sp, color = Color.Gray)
                             }
                             Text("›", color = Color.Gray, fontSize = 20.sp)
@@ -219,10 +242,18 @@ fun BlockerScreen() {
 
     selectedNumber?.let { num ->
         val numHistory = allRecords.filter { it.number == num }
+        val resolvedTitle = numHistory.firstOrNull { it.name.isNotBlank() }?.name
         val isBlacklisted = manualBlocked.contains(num)
         AlertDialog(
             onDismissRequest = { selectedNumber = null }, containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
-            title = { Text(num) },
+            title = {
+                Column {
+                    if (!resolvedTitle.isNullOrBlank()) {
+                        Text(resolvedTitle, fontWeight = FontWeight.Bold)
+                        Text(num, fontSize = 14.sp, color = Color.Gray)
+                    } else Text(num)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${s.totalCalls}: ${numHistory.size}", fontWeight = FontWeight.Bold, color = Color.White)

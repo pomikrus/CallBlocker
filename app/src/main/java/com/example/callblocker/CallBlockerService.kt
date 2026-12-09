@@ -28,7 +28,12 @@ class CallBlockerService : CallScreeningService() {
         val manualBlocked = prefs.getStringSet("manual_blocked", emptySet()) ?: emptySet()
 
         val phoneNumber = callDetails.handle?.schemeSpecificPart ?: if (lang == "en") "Hidden number" else "Скрытый номер"
-        val isInContacts = isNumberInContacts(phoneNumber)
+        val contactName = getContactName(phoneNumber)
+        val networkName = callDetails.callerDisplayName?.takeIf { it.isNotBlank() }
+            ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) callDetails.contactDisplayName?.takeIf { it.isNotBlank() } else null
+
+        val resolvedName = contactName ?: networkName ?: ""
+        val isInContacts = contactName != null
         val isManuallyBlocked = manualBlocked.contains(phoneNumber)
 
         val shouldBlock = isManuallyBlocked || (isBlockerEnabled && !isInContacts)
@@ -36,26 +41,26 @@ class CallBlockerService : CallScreeningService() {
 
         if (shouldBlock) {
             responseBuilder.setDisallowCall(true).setRejectCall(true).setSkipCallLog(false).setSkipNotification(true)
-            saveCallLog(phoneNumber, true)
-            if (notifyEnabled) showBlockedNotification(phoneNumber, lang)
+            saveCallLog(phoneNumber, resolvedName, true)
+            if (notifyEnabled) showBlockedNotification(phoneNumber, resolvedName, lang)
         } else {
             responseBuilder.setDisallowCall(false).setRejectCall(false)
-            saveCallLog(phoneNumber, false)
+            saveCallLog(phoneNumber, resolvedName, false)
         }
 
         respondToCall(callDetails, responseBuilder.build())
     }
 
-    private fun isNumberInContacts(number: String): Boolean {
-        if (number.isBlank() || number == "Скрытый номер" || number == "Hidden number") return false
+    private fun getContactName(number: String): String? {
+        if (number.isBlank() || number == "Скрытый номер" || number == "Hidden number") return null
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
-        contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup._ID), null, null, null)?.use {
-            if (it.moveToFirst()) return true
+        contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) return it.getString(0)
         }
-        return false
+        return null
     }
 
-    private fun saveCallLog(number: String, isBlocked: Boolean) {
+    private fun saveCallLog(number: String, name: String, isBlocked: Boolean) {
         val prefs = getSharedPreferences("blocker_prefs", Context.MODE_PRIVATE)
         val raw = prefs.getString("call_logs_json", "[]") ?: "[]"
         val array = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
@@ -64,6 +69,7 @@ class CallBlockerService : CallScreeningService() {
         val newArray = JSONArray()
         newArray.put(JSONObject().apply {
             put("number", number)
+            put("name", name)
             put("time", time)
             put("blocked", isBlocked)
         })
@@ -73,7 +79,7 @@ class CallBlockerService : CallScreeningService() {
         prefs.edit().putString("call_logs_json", newArray.toString()).apply()
     }
 
-    private fun showBlockedNotification(number: String, lang: String) {
+    private fun showBlockedNotification(number: String, name: String, lang: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -90,10 +96,11 @@ class CallBlockerService : CallScreeningService() {
             manager.createNotificationChannel(channel)
         }
 
+        val displayCaller = if (name.isNotBlank()) "$name ($number)" else number
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle(if (isEn) "Call blocked" else "Вызов заблокирован")
-            .setContentText(if (isEn) "Number: $number" else "Номер: $number")
+            .setContentText(displayCaller)
             .setAutoCancel(true)
             .build()
 

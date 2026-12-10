@@ -21,6 +21,12 @@ import java.util.Locale
 class CallBlockerService : CallScreeningService() {
 
     override fun onScreenCall(callDetails: Call.Details) {
+        // Игнорируем исходящие вызовы (пропускаем без записи в журнал)
+        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
+            respondToCall(callDetails, CallResponse.Builder().build())
+            return
+        }
+
         val prefs = getSharedPreferences("blocker_prefs", Context.MODE_PRIVATE)
         val isBlockerEnabled = prefs.getBoolean("is_enabled", false)
         val notifyEnabled = prefs.getBoolean("notify_blocked", true)

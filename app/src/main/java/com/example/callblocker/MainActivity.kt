@@ -4,10 +4,13 @@ import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.ContactsContract
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import kotlin.math.cos
@@ -67,7 +71,9 @@ private data class Strings(
     val unblock: String, val done: String, val settings: String, val notifyLabel: String,
     val langLabel: String, val about: String, val appDesc: String, val curVer: String,
     val pressCheck: String, val checking: String, val upToDate: String, val checkBtn: String,
-    val installBtn: String, val newVerAvail: String, val downloading: String
+    val installBtn: String, val newVerAvail: String, val downloading: String,
+    val laterBtn: String, val sysStatus: String, val roleOk: String, val contactsOk: String,
+    val batteryOk: String, val fixBtn: String, val appSettingsBtn: String
 )
 
 private fun getStrings(lang: String) = if (lang == "en") Strings(
@@ -78,7 +84,10 @@ private fun getStrings(lang: String) = if (lang == "en") Strings(
     notifyLabel = "Blocked call notifications", langLabel = "Language", about = "About",
     appDesc = "Spam Call Blocker", curVer = "Current version", pressCheck = "Tap «Check»",
     checking = "Checking GitHub...", upToDate = "You have the latest version", checkBtn = "Check",
-    installBtn = "Install", newVerAvail = "New version available", downloading = "Downloading"
+    installBtn = "Download & Install", newVerAvail = "New version available", downloading = "Downloading",
+    laterBtn = "Later", sysStatus = "System Diagnostics", roleOk = "Caller ID & Spam Role",
+    contactsOk = "Contacts Access", batteryOk = "Unrestricted Background", fixBtn = "Fix",
+    appSettingsBtn = "System App Settings (Autostart)"
 ) else Strings(
     on = "ВКЛ", off = "ВЫКЛ", callLog = "Журнал звонков", incomingLog = "Журнал входящих",
     noCalls = "Звонков пока не было.", blocked = "Заблокирован", allowed = "Разрешён", close = "Закрыть",
@@ -87,7 +96,10 @@ private fun getStrings(lang: String) = if (lang == "en") Strings(
     notifyLabel = "Уведомления о заблокированных", langLabel = "Язык / Language", about = "О программе",
     appDesc = "Блокировщик спам-звонков", curVer = "Текущая версия", pressCheck = "Нажмите «Проверить»",
     checking = "Проверка на GitHub...", upToDate = "У вас актуальная версия", checkBtn = "Проверить",
-    installBtn = "Установить", newVerAvail = "Доступна новая версия", downloading = "Загрузка"
+    installBtn = "Скачать и установить", newVerAvail = "Доступна новая версия", downloading = "Загрузка",
+    laterBtn = "Позже", sysStatus = "Состояние системы", roleOk = "Роль «АОН и спам»",
+    contactsOk = "Доступ к контактам", batteryOk = "Работа в фоне без ограничений", fixBtn = "Исправить",
+    appSettingsBtn = "Настройки приложения (Автозапуск)"
 )
 @Composable
 fun BlockerScreen() {
@@ -106,11 +118,14 @@ fun BlockerScreen() {
 
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var releaseInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var autoUpdatePrompt by remember { mutableStateOf<ReleaseInfo?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshTrigger++ }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { p ->
+        refreshTrigger++
         if (p[Manifest.permission.READ_CONTACTS] == true) {
             val rm = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
             if (rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) && !rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
@@ -118,10 +133,20 @@ fun BlockerScreen() {
             }
         }
     }
+
     LaunchedEffect(Unit) {
         val perms = mutableListOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_PHONE_STATE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
         permLauncher.launch(perms.toTypedArray())
+
+        // Автопроверка новой версии на GitHub при запуске
+        val currentVer = AppUpdater.getCurrentVersion(context)
+        val dismissedVer = prefs.getString("dismissed_version", "") ?: ""
+        AppUpdater.checkUpdate().onSuccess { info ->
+            if (info != null && info.version != currentVer && info.version != dismissedVer) {
+                autoUpdatePrompt = info
+            }
+        }
     }
 
     val mainColor by animateColorAsState(if (isEnabled) Color(0xFF00E676) else Color(0xFFFF1744), tween(500), label = "c1")
@@ -139,7 +164,7 @@ fun BlockerScreen() {
         modifier = Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF1A1D24), Color(0xFF090A0D)), radius = 1200f)),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = { showSettingsDialog = true }, modifier = Modifier.align(Alignment.TopStart).padding(top = 36.dp, start = 16.dp)) {
+        IconButton(onClick = { refreshTrigger++; showSettingsDialog = true }, modifier = Modifier.align(Alignment.TopStart).padding(top = 36.dp, start = 16.dp)) {
             Text("⚙", color = Color.White.copy(0.75f), fontSize = 24.sp)
         }
         IconButton(onClick = { updateStatus = null; releaseInfo = null; showAboutDialog = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 36.dp, end = 16.dp)) {
@@ -200,8 +225,7 @@ fun BlockerScreen() {
             val obj = arr.getJSONObject(i)
             val num = obj.getString("number")
             val savedName = obj.optString("name", "")
-            val liveContactName = lookupContactName(context, num)
-            val finalName = liveContactName ?: savedName
+            val finalName = lookupContactName(context, num) ?: savedName
             CallRecord(num, finalName, obj.getString("time"), obj.getBoolean("blocked"))
         }
     }
@@ -224,9 +248,7 @@ fun BlockerScreen() {
                                 if (rec.name.isNotBlank()) {
                                     Text(rec.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                     Text(rec.number, color = Color(0xFFB0B8C4), fontSize = 13.sp)
-                                } else {
-                                    Text(rec.number, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                                }
+                                } else Text(rec.number, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                 Text("${rec.time} • ${if (rec.blocked) s.blocked else s.allowed}", fontSize = 12.sp, color = Color.Gray)
                             }
                             Text("›", color = Color.Gray, fontSize = 20.sp)
@@ -290,38 +312,121 @@ fun BlockerScreen() {
         )
     }
 
-
     if (showSettingsDialog) {
+        val hasRole = remember(showSettingsDialog, refreshTrigger) {
+            val rm = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
+            rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        }
+        val hasContacts = remember(showSettingsDialog, refreshTrigger) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        }
+        val isBatteryUnrestricted = remember(showSettingsDialog, refreshTrigger) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        }
+
         AlertDialog(
             onDismissRequest = { showSettingsDialog = false }, containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
             title = { Text(s.settings) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(s.notifyLabel, modifier = Modifier.weight(1f), fontSize = 15.sp)
+                        Text(s.notifyLabel, modifier = Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = notifyBlocked, onCheckedChange = {
                             notifyBlocked = it
                             prefs.edit().putBoolean("notify_blocked", it).apply()
                         })
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(s.langLabel, fontSize = 15.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(s.langLabel, fontSize = 14.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = { lang = "ru"; prefs.edit().putString("app_lang", "ru").apply() },
-                                modifier = Modifier.weight(1f),
-                                border = BorderStroke(1.5.dp, if (lang == "ru") mainColor else Color.Gray.copy(0.4f))
-                            ) { Text("Русский", color = if (lang == "ru") mainColor else Color.White) }
+                                modifier = Modifier.weight(1f), border = BorderStroke(1.5.dp, if (lang == "ru") mainColor else Color.Gray.copy(0.4f))
+                            ) { Text("Русский", color = if (lang == "ru") mainColor else Color.White, fontSize = 13.sp) }
                             OutlinedButton(
                                 onClick = { lang = "en"; prefs.edit().putString("app_lang", "en").apply() },
-                                modifier = Modifier.weight(1f),
-                                border = BorderStroke(1.5.dp, if (lang == "en") mainColor else Color.Gray.copy(0.4f))
-                            ) { Text("English", color = if (lang == "en") mainColor else Color.White) }
+                                modifier = Modifier.weight(1f), border = BorderStroke(1.5.dp, if (lang == "en") mainColor else Color.Gray.copy(0.4f))
+                            ) { Text("English", color = if (lang == "en") mainColor else Color.White, fontSize = 13.sp) }
                         }
                     }
+                    HorizontalDivider(color = Color.White.copy(0.1f))
+                    Text(s.sysStatus, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+
+                    // 1. Проверка роли АОН
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (hasRole) Color(0xFF00E676) else Color(0xFFFF1744)))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s.roleOk, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        if (!hasRole) TextButton({
+                            val rm = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
+                            if (rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                        }) { Text(s.fixBtn, color = mainColor, fontSize = 12.sp) }
+                    }
+                    // 2. Проверка контактов
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (hasContacts) Color(0xFF00E676) else Color(0xFFFF1744)))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s.contactsOk, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        if (!hasContacts) TextButton({
+                            permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_PHONE_STATE))
+                        }) { Text(s.fixBtn, color = mainColor, fontSize = 12.sp) }
+                    }
+                    // 3. Проверка батареи
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (isBatteryUnrestricted) Color(0xFF00E676) else Color(0xFFFFAB00)))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s.batteryOk, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        if (!isBatteryUnrestricted) TextButton({
+                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }) { Text(s.fixBtn, color = mainColor, fontSize = 12.sp) }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                        },
+                        modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color.White.copy(0.25f))
+                    ) { Text(s.appSettingsBtn, color = Color.White, fontSize = 12.sp) }
                 }
             },
             confirmButton = { TextButton({ showSettingsDialog = false }) { Text(s.close, color = mainColor) } }
+        )
+    }
+
+    autoUpdatePrompt?.let { info ->
+        AlertDialog(
+            onDismissRequest = { if (downloadProgress == null) autoUpdatePrompt = null },
+            containerColor = Color(0xFF1A1D24), titleContentColor = Color.White, textContentColor = Color(0xFFD0D5DD),
+            title = { Text("${s.newVerAvail}: v${info.version}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${s.curVer}: ${AppUpdater.getCurrentVersion(context)}")
+                    downloadProgress?.let { p ->
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(8.dp), color = mainColor)
+                        Text("${s.downloading}: ${(p * 100).toInt()}%", fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                if (downloadProgress == null) {
+                    TextButton({
+                        downloadProgress = 0f
+                        scope.launch {
+                            AppUpdater.downloadAndInstall(context, info.apkUrl) { downloadProgress = it }
+                            downloadProgress = null
+                            autoUpdatePrompt = null
+                        }
+                    }) { Text(s.installBtn, color = mainColor) }
+                }
+            },
+            dismissButton = {
+                if (downloadProgress == null) {
+                    TextButton({
+                        prefs.edit().putString("dismissed_version", info.version).apply()
+                        autoUpdatePrompt = null
+                    }) { Text(s.laterBtn, color = Color.Gray) }
+                }
+            }
         )
     }
 
@@ -372,3 +477,4 @@ fun BlockerScreen() {
         )
     }
 }
+
